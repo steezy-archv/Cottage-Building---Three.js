@@ -71,7 +71,6 @@ function updateSnowfall(snow) {
   const positions = snow.geometry.attributes.position.array;
   const speeds = snow.userData.speeds;
 
-  // 🌟 NEW: per-particle scale (we fake it using size attenuation)
   if (!snow.userData.scales) {
     snow.userData.scales = new Float32Array(speeds.length).fill(1);
   }
@@ -81,34 +80,28 @@ function updateSnowfall(snow) {
   for (let i = 0; i < speeds.length; i++) {
     const i3 = i * 3;
 
-    // falling
     positions[i3 + 1] -= speeds[i];
 
-    // slight drift
     positions[i3 + 0] += Math.sin((positions[i3 + 2] + i) * 0.01) * 0.003;
 
     const y = positions[i3 + 1];
 
-    // 🌟 Start shrinking near ground
     if (y < 3) {
-      scales[i] -= 0.05; // shrink speed
+      scales[i] -= 0.05; 
       scales[i] = Math.max(scales[i], 0);
     }
 
-    // 🌟 Respawn when invisible
     if (scales[i] <= 0 || y < 0) {
       positions[i3 + 0] = (Math.random() - 0.5) * 140;
       positions[i3 + 1] = Math.random() * 30 + 35;
       positions[i3 + 2] = (Math.random() - 0.5) * 140;
 
-      scales[i] = 1; // reset size
+      scales[i] = 1; 
     }
   }
 
   snow.geometry.attributes.position.needsUpdate = true;
 
-  // 🌟 Apply scale effect via material size
-  // (simple trick since Points don't support per-particle scale easily)
   const avgScale =
     scales.reduce((sum, v) => sum + v, 0) / scales.length;
 
