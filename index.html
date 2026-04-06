@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Scene 8 - Houses from Outside</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; font-family: Arial, sans-serif; }
+    canvas { display: block; }
+    #hud {
+      position: absolute; top: 12px; left: 12px; z-index: 10; color: #fff;
+      background: rgba(0,0,0,0.45); padding: 12px 14px; border-radius: 12px; min-width: 300px;
+      backdrop-filter: blur(4px);
+    }
+    #hud h3 { margin: 0 0 8px 0; font-size: 18px; }
+    #hud .row { margin: 4px 0; font-size: 13px; line-height: 1.35; }
+    #hud .buttons { margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap; }
+    #hud button {
+      border: none; border-radius: 8px; padding: 8px 12px; cursor: pointer; font-weight: 600;
+      background: rgba(255,255,255,0.9);
+    }
+    #status {
+      position: absolute; right: 12px; top: 12px; z-index: 10; color: #fff;
+      background: rgba(0,0,0,0.35); padding: 10px 12px; border-radius: 10px; font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+  <div id="hud">
+    <h3>Scene 8: Houses from Outside</h3>
+    <div class="row">Mouse drag: orbit &nbsp; | &nbsp; Mouse wheel: zoom &nbsp; | &nbsp; Right drag: pan</div>
+    <div class="row">A / D or Left / Right: orbit camera</div>
+    <div class="row">W / S: zoom in or out &nbsp; | &nbsp; Q / E: move camera up or down</div>
+    <div class="row">Shift + WASD: pan target</div>
+    <div class="buttons">
+      <button id="toggleSunBtn">Pause Sun</button>
+      <button id="toggleTextureBtn">Change Cottage Texture</button>
+      <button id="resetCameraBtn">Reset Camera</button>
+    </div>
+  </div>
+  <div id="status">Loading models...</div>
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
