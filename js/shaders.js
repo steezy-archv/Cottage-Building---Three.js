@@ -6,9 +6,9 @@ function createSkyDome() {
     side: THREE.BackSide,
     depthWrite: false,
     uniforms: {
-      uTopColor: { value: new THREE.Color(0x7eb6ff) },
-      uHorizonColor: { value: new THREE.Color(0xf4bc7d) },
-      uBottomColor: { value: new THREE.Color(0xf7e4c2) },
+      uTopColor: { value: new THREE.Color(0x9fc8ff) },     
+      uHorizonColor: { value: new THREE.Color(0xdbe9ff) },
+      uBottomColor: { value: new THREE.Color(0xf5f9ff) }, 
       uSunHeight: { value: 0.6 },
     },
     vertexShader: `
@@ -25,12 +25,64 @@ function createSkyDome() {
       uniform vec3 uBottomColor;
       uniform float uSunHeight;
       varying vec3 vWorldPosition;
+
       void main() {
         float h = normalize(vWorldPosition).y * 0.5 + 0.5;
         vec3 dayGrad = mix(uBottomColor, uTopColor, smoothstep(0.0, 1.0, h));
         float horizon = 1.0 - smoothstep(0.15, 0.55, abs(h - 0.45));
-        vec3 color = mix(dayGrad, uHorizonColor, horizon * (1.0 - uSunHeight) * 0.9);
+        vec3 color = mix(dayGrad, uHorizonColor, horizon * (1.0 - uSunHeight) * 0.55);
         gl_FragColor = vec4(color, 1.0);
+      }
+    `,
+  });
+
+  return new THREE.Mesh(geometry, material);
+}
+
+function createStarDome() {
+  const geometry = new THREE.SphereGeometry(245, 48, 32);
+
+  const material = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    transparent: true,
+    uniforms: {
+      uTime: { value: 0 },
+      uSunHeight: { value: 0.6 },
+    },
+    vertexShader: `
+      varying vec3 vWorldPosition;
+      void main() {
+        vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+        vWorldPosition = worldPosition.xyz;
+        gl_Position = projectionMatrix * viewMatrix * worldPosition;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uSunHeight;
+      varying vec3 vWorldPosition;
+
+      float hash(vec3 p) {
+        p = fract(p * 0.3183099 + vec3(0.1, 0.2, 0.3));
+        p *= 17.0;
+        return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+      }
+
+      void main() {
+        vec3 dir = normalize(vWorldPosition);
+
+        float n = hash(floor(dir * 140.0));
+        float star = step(0.9975, n);
+
+        float twinkle = 0.75 + 0.25 * sin(uTime * 2.0 + n * 40.0);
+
+        float nightAmount = 1.0 - smoothstep(0.05, 0.35, uSunHeight);
+        float alpha = star * twinkle * nightAmount * 0.9;
+
+        vec3 color = vec3(1.0);
+
+        gl_FragColor = vec4(color, alpha);
       }
     `,
   });
@@ -76,4 +128,4 @@ function createGroundShader(diffuseMap) {
   });
 }
 
-export { createSkyDome, createGroundShader };
+export { createSkyDome, createStarDome, createGroundShader };

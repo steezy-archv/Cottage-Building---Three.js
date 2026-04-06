@@ -19,6 +19,18 @@ function setShadows(root) {
   });
 }
 
+function cloneModel(original) {
+  const clone = original.clone(true);
+
+  clone.traverse((node) => {
+    if (node.isMesh && node.material) {
+      node.material = node.material.clone();
+    }
+  });
+
+  return clone;
+}
+
 function normalizeModel(root) {
   const box = new THREE.Box3().setFromObject(root);
   const center = new THREE.Vector3();
@@ -40,29 +52,97 @@ function scaleModelToHeight(root, targetHeight) {
   root.scale.setScalar(scale);
 }
 
-function collectTextureTargets(root) {
+function collectCottageWallTargets(root) {
   const targets = [];
+
   root.traverse((obj) => {
-    if (obj.isMesh && obj.material) {
+    if (!obj.isMesh || !obj.material) return;
+
+    if (obj.material.name === 'Material5') {
       targets.push(obj);
+
+      originalWallMaterials.push(obj.material.clone());
     }
   });
+
   return targets;
 }
 
-function cloneModel(original) {
-  const clone = original.clone(true);
 
-  clone.traverse((node) => {
-    if (node.isMesh && node.material) {
-      node.material = node.material.clone();
+let cottageRoot = null;
+let cottageTextureTargets = [];
+let currentTextureIndex = 0;
+let originalWallMaterials = [];
+
+const cottageWallStyles = [
+  { type: 'original' },
+  { color: 0x7a5536, roughness: 0.94, metalness: 0.02 },
+  { color: 0x6d8a63, roughness: 0.90, metalness: 0.02 },
+  { color: 0x5a7394, roughness: 0.88, metalness: 0.02 }
+];
+
+
+function cycleCottageTexture() {
+  if (!cottageTextureTargets.length) return;
+
+  currentTextureIndex =
+    (currentTextureIndex + 1) % cottageWallStyles.length;
+
+  const style = cottageWallStyles[currentTextureIndex];
+
+  cottageTextureTargets.forEach((mesh, i) => {
+
+    if (style.type === 'original') {
+      mesh.material = originalWallMaterials[i];
+      return;
     }
+
+    cottageTextureTargets.forEach((mesh) => {
+    const mat = mesh.material.clone();
+    mat.color.setHex(style.color);
+    mat.roughness = style.roughness;
+    mat.metalness = style.metalness;
+    mat.needsUpdate = true;
+    mesh.material = mat;
   });
 
-  return clone;
+    mesh.material.needsUpdate = true;
+  });
 }
 
-async function loadSceneModels(statusEl) {
+function getCottageRoot() {
+  return cottageRoot;
+}
+
+// function debugCottageParts(root) {
+//   root.traverse((obj) => {
+//     if (obj.isMesh) {
+//       console.log(
+//         'MESH:',
+//         obj.name,
+//         '| MATERIAL:',
+//         obj.material ? obj.material.name : '(no material)'
+//       );
+//     }
+//   });
+// }
+
+// function highlightMeshesByMaterial(root, materialNames) {
+//   root.traverse((obj) => {
+//     if (!obj.isMesh || !obj.material) return;
+
+//     const matName = obj.material.name || '';
+//     if (materialNames.includes(matName)) {
+//       obj.material = new THREE.MeshStandardMaterial({
+//         color: 0xff0000,
+//         roughness: 0.8,
+//         metalness: 0.0
+//       });
+//     }
+//   });
+// }
+
+async function loadSceneModels(statusEl, textureLoader) {
   statusEl.textContent = 'Loading building...';
 
   const buildingGltf = await loadModel('../models/old_apartment-1/scene.gltf');
@@ -91,74 +171,119 @@ async function loadSceneModels(statusEl) {
   cottage.position.set(13, 4.5, 0);
   cottage.rotation.y = Math.PI * 90 / 180;
 
-  const cottageTextureTargets = collectTextureTargets(cottage);
+  // highlightMeshesByMaterial(cottage, ['Material5']);
+  // debugCottageParts(cottage);
+
+  // 🌟 NEW
+  cottageRoot = cottage;
+  cottageTextureTargets = collectCottageWallTargets(cottage);
+  //loadCottageTextures(textureLoader);
 
   const cottageBase = new THREE.Mesh(
-    new THREE.BoxGeometry(10, 0.18, 7),
+    new THREE.BoxGeometry(17, 0.18, 18),
     new THREE.MeshStandardMaterial({
-      color: 0x202020,
+      color: 0x000000,
       roughness: 0.95,
       metalness: 0.02
     })
   );
-  cottageBase.position.set(10, 2.91, 0);
+  cottageBase.position.set(11.7, 0, 0);
   cottageBase.receiveShadow = true;
-  cottageBase.castShadow = false;
   scene.add(cottageBase);
 
   statusEl.textContent = 'Loading trees...';
 
-  const treeGltf = await loadModel('../models/pine_tree/scene.gltf');
-  const treeTemplate = treeGltf.scene;
+// Tree type 1
+const pineGltf = await loadModel('../models/pine_tree/scene.gltf');
+const pineTemplate = pineGltf.scene;
+setShadows(pineTemplate);
+normalizeModel(pineTemplate);
 
-  setShadows(treeTemplate);
-  normalizeModel(treeTemplate);
+// Tree type 2
+const altTreeGltf = await loadModel('../models/tree/scene.gltf');
+const altTreeTemplate = altTreeGltf.scene;
+setShadows(altTreeTemplate);
+normalizeModel(altTreeTemplate);
 
-  treeTemplate.visible = true;
+const trees = [];
 
-  const trees = [];
+// A few manual trees for composition
+const heroTrees = [
+  { type: 'pine', pos: [-42, 0, -30], height: 8.0, rot: 0.4 },
+  { type: 'pine', pos: [-28, 0, -38], height: 7.2, rot: 1.2 },
+  { type: 'alt',  pos: [18, 0, -34], height: 9.0, rot: 2.1 },
+  { type: 'alt',  pos: [34, 0, -26], height: 7.8, rot: 0.8 },
+  { type: 'pine', pos: [-35, 0, 28], height: 6.5, rot: 2.4 },
+  { type: 'alt',  pos: [34, 0, 30], height: 7.0, rot: 1.6 }
+];
 
-  const treeConfigs = [
-    { pos: [-48, 0, -32], height: 7.5, rot: 0.3 },
-    { pos: [-40, 0, -28], height: 6.5, rot: 1.1 },
-    { pos: [-32, 0, -34], height: 8.0, rot: 2.3 },
-    { pos: [-22, 0, -30], height: 7.0, rot: 0.7 },
-    { pos: [-12, 0, -36], height: 8.2, rot: 1.9 },
-    { pos: [0, 0, -31], height: 7.2, rot: 2.8 },
-    { pos: [12, 0, -35], height: 8.5, rot: 0.9 },
-    { pos: [24, 0, -30], height: 7.0, rot: 1.6 },
-    { pos: [36, 0, -34], height: 8.0, rot: 2.4 },
-    { pos: [48, 0, -29], height: 7.3, rot: 0.5 },
+heroTrees.forEach((cfg) => {
+  const template = cfg.type === 'pine' ? pineTemplate : altTreeTemplate;
+  const tree = cloneModel(template);
 
-    { pos: [-36, 0, -18], height: 6.0, rot: 0.4 },
-    { pos: [-20, 0, -16], height: 6.8, rot: 2.0 },
-    { pos: [18, 0, -17], height: 6.3, rot: 1.4 },
-    { pos: [34, 0, -15], height: 6.7, rot: 2.7 },
+  scene.add(tree);
+  scaleModelToHeight(tree, cfg.height);
+  tree.position.set(cfg.pos[0], cfg.pos[1], cfg.pos[2]);
+  tree.rotation.y = cfg.rot;
 
-    { pos: [-34, 0, 4], height: 6.2, rot: 1.7 },
-    { pos: [34, 0, 5], height: 6.4, rot: 2.2 }
-  ];
+  trees.push(tree);
+});
 
-  treeConfigs.forEach((cfg) => {
-    const tree = cloneModel(treeTemplate);
+function isTooCloseToSceneObjects(x, z) {
+  const distToBuilding = Math.hypot(x - (-8), z - 0);
+  const distToCottage = Math.hypot(x - 13, z - 0);
+  const roadMinZ = 6;
+  const roadMaxZ = 28;
+  const roadHalfLength = 52; 
 
-    scene.add(tree);
+  const insideRoadBand = z > roadMinZ && z < roadMaxZ;
+  const insideRoadLength = x > -roadHalfLength && x < roadHalfLength;
+  const tooCloseToRoad = insideRoadBand && insideRoadLength;
 
-    scaleModelToHeight(tree, cfg.height);
-    tree.position.set(cfg.pos[0], cfg.pos[1], cfg.pos[2]);
-    tree.rotation.y = cfg.rot;
+  return distToBuilding < 16 || distToCottage < 13 || tooCloseToRoad;
+}
 
-    trees.push(tree);
-  });
+const islandRadius = 52;
+const randomTreeCount = 1000;
+let placed = 0;
+let attempts = 0;
+
+while (placed < randomTreeCount && attempts < 500) {
+  attempts++;
+
+  const angle = Math.random() * Math.PI * 2;
+  const radius = 22 + Math.random() * (islandRadius - 22);
+
+  const x = Math.cos(angle) * radius;
+  const z = Math.sin(angle) * radius;
+
+  if (isTooCloseToSceneObjects(x, z)) continue;
+
+  const usePine = Math.random() > 0.45;
+  const template = usePine ? pineTemplate : altTreeTemplate;
+  const tree = cloneModel(template);
+
+  scene.add(tree);
+
+  const height = usePine
+    ? 6 + Math.random() * 3.5
+    : 5.5 + Math.random() * 4.5;
+
+  scaleModelToHeight(tree, height);
+  tree.position.set(x, 0, z);
+  tree.rotation.y = Math.random() * Math.PI * 2;
+
+  trees.push(tree);
+  placed++;
+}
 
   statusEl.textContent = 'Building, cottage, and trees loaded';
 
-  return {
-    building,
-    cottage,
-    trees,
-    cottageTextureTargets,
-  };
+  return { building, cottage, trees };
 }
 
-export { loadSceneModels };
+export {
+  loadSceneModels,
+  getCottageRoot,
+  cycleCottageTexture
+};

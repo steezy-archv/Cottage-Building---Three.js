@@ -1,5 +1,37 @@
 import { THREE, scene } from './scene.js';
+import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js';
 import { createSkyDome, createGroundShader } from './shaders.js';
+
+function createSnowfall(count = 2000) {
+  const positions = new Float32Array(count * 3);
+  const speeds = new Float32Array(count);
+
+  for (let i = 0; i < count; i++) {
+    const i3 = i * 3;
+
+    positions[i3 + 0] = (Math.random() - 0.5) * 140; // x
+    positions[i3 + 1] = Math.random() * 60 + 10;      // y
+    positions[i3 + 2] = (Math.random() - 0.5) * 140; // z
+
+    speeds[i] = 0.03 + Math.random() * 0.08;
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+
+  const material = new THREE.PointsMaterial({
+    color: 0xffffff,
+    size: 0.18,
+    transparent: true,
+    opacity: 0.9,
+    depthWrite: false
+  });
+
+  const points = new THREE.Points(geometry, material);
+  points.userData.speeds = speeds;
+
+  return points;
+}
 
 function repeatTexture(tex, rx, ry, useSRGB = true) {
   tex.wrapS = THREE.RepeatWrapping;
@@ -10,27 +42,30 @@ function repeatTexture(tex, rx, ry, useSRGB = true) {
 }
 
 function buildEnvironment(textureLoader) {
-  // Much lighter fog so it does not wash the scene orange
-  //scene.fog = new THREE.Fog(0xb9875e, 90, 220);
-
   const grassMap = repeatTexture(
-    textureLoader.load('../textures/forrest_ground_01_4k.blend/textures/forrest_ground_01_diff_4k.jpg'),
-    60,
-    60
+    textureLoader.load('../textures/snow_01_4k.blend/textures/snow_01_diff_4k.jpg'),
+    15,
+    20
   );
 
   const roadMap = repeatTexture(
-    textureLoader.load('../textures/asphalt_02_4k.blend/textures/asphalt_02_diff_4k.jpg'),
-    30,
-    3
+    textureLoader.load('../textures/snow_03_4k.blend/textures/snow_03_diff_4k.jpg'),
+    .35,
+    .35
   );
 
   const roadRough = repeatTexture(
-    textureLoader.load('../textures/asphalt_02_4k.blend/textures/asphalt_02_rough_4k.jpg'),
-    30,
-    3,
+    textureLoader.load('../textures/snow_03_4k.blend/textures/snow_03_rough_4k.jpg'),
+    .35,
+    .35,
     false
   );
+
+  roadMap.center.set(0.5, 0.5);
+  roadMap.rotation = Math.PI / 2;
+
+  roadRough.center.set(0.5, 0.5);
+  roadRough.rotation = Math.PI / 2;
 
   function buildClippedRoadShape(radius, zCenter, roadWidth, samples = 48) {
     const zMin = zCenter - roadWidth / 2;
@@ -38,7 +73,6 @@ function buildEnvironment(textureLoader) {
 
     const shape = new THREE.Shape();
 
-    // Right boundary of the road follows the circle edge
     for (let i = 0; i <= samples; i++) {
       const t = i / samples;
       const z = zMin + (zMax - zMin) * t;
@@ -48,7 +82,6 @@ function buildEnvironment(textureLoader) {
       else shape.lineTo(x, z);
     }
 
-    // Left boundary back down
     for (let i = samples; i >= 0; i--) {
       const t = i / samples;
       const z = zMin + (zMax - zMin) * t;
@@ -60,38 +93,9 @@ function buildEnvironment(textureLoader) {
     return shape;
   }
 
-  function buildCenteredStripShape(radius, zCenter, stripWidth, samples = 48) {
-    const zMin = zCenter - stripWidth / 2;
-    const zMax = zCenter + stripWidth / 2;
-
-    const shape = new THREE.Shape();
-
-    const inset = 3.0; // keeps the yellow line a bit away from the clipped road edge
-
-    for (let i = 0; i <= samples; i++) {
-      const t = i / samples;
-      const z = zMin + (zMax - zMin) * t;
-      const x = Math.sqrt(Math.max(0, radius * radius - z * z)) - inset;
-
-      if (i === 0) shape.moveTo(x, z);
-      else shape.lineTo(x, z);
-    }
-
-    for (let i = samples; i >= 0; i--) {
-      const t = i / samples;
-      const z = zMin + (zMax - zMin) * t;
-      const x = -Math.sqrt(Math.max(0, radius * radius - z * z)) + inset;
-      shape.lineTo(x, z);
-    }
-
-    shape.closePath();
-    return shape;
-  }
-
   const sky = createSkyDome();
   scene.add(sky);
 
-  // Rounded ground top
   const ground = new THREE.Mesh(
     new THREE.CircleGeometry(55, 96),
     createGroundShader(grassMap)
@@ -101,7 +105,6 @@ function buildEnvironment(textureLoader) {
   ground.receiveShadow = true;
   scene.add(ground);
 
-  // Rounded side wall under the ground to make the edge feel intentional
   const groundSide = new THREE.Mesh(
     new THREE.CylinderGeometry(55, 55, 3.5, 96, 1, true),
     new THREE.MeshStandardMaterial({
@@ -112,10 +115,8 @@ function buildEnvironment(textureLoader) {
   );
   groundSide.position.y = -1.75;
   groundSide.receiveShadow = true;
-  groundSide.castShadow = false;
   scene.add(groundSide);
 
-  // Optional bottom cap so you do not see through underneath
   const groundBottom = new THREE.Mesh(
     new THREE.CircleGeometry(55, 96),
     new THREE.MeshStandardMaterial({
@@ -135,35 +136,43 @@ function buildEnvironment(textureLoader) {
   const roadShape = buildClippedRoadShape(islandRadius, roadCenterZ, roadWidth);
   const roadGeom = new THREE.ShapeGeometry(roadShape);
 
-  const road = new THREE.Mesh(
-    roadGeom,
-    new THREE.MeshStandardMaterial({
-      map: roadMap,
-      roughnessMap: roadRough,
-      roughness: 1.0,
-      metalness: 0.0
-    })
-  );
+  const roadMaterial = new THREE.MeshStandardMaterial({
+    map: roadMap,
+    roughnessMap: roadRough,
+    color: 0x888888,
+    roughness: 0.98,
+    metalness: 0.0
+  });
 
-  // ShapeGeometry is created in XY, so rotate into ground plane
+  const road = new THREE.Mesh(roadGeom, roadMaterial);
   road.rotation.x = -Math.PI / 2;
   road.position.y = 0.03;
   road.receiveShadow = true;
   scene.add(road);
 
-  const roadLineShape = buildCenteredStripShape(islandRadius, roadCenterZ, 0.35);
-  const roadLineGeom = new THREE.ShapeGeometry(roadLineShape);
+  const snow = createSnowfall(2500);
+  scene.add(snow);
 
-  const roadLine = new THREE.Mesh(
-    roadLineGeom,
-    new THREE.MeshBasicMaterial({ color: 0xf0e17a })
+  new EXRLoader().load(
+    '../textures/snow_03_4k.blend/textures/snow_03_nor_gl_4k.exr',
+    (normalTex) => {
+      normalTex.wrapS = THREE.RepeatWrapping;
+      normalTex.wrapT = THREE.RepeatWrapping;
+      normalTex.repeat.set(.35, .35);
+      normalTex.center.set(0.5, 0.5);
+      normalTex.rotation = Math.PI / 2;
+
+      roadMaterial.normalMap = normalTex;
+      roadMaterial.normalScale = new THREE.Vector2(1.8, 1.8);
+      roadMaterial.needsUpdate = true;
+    },
+    undefined,
+    (err) => {
+      console.warn('Road normal EXR failed to load:', err);
+    }
   );
 
-  roadLine.rotation.x = -Math.PI / 2;
-  roadLine.position.y = 0.04;
-  scene.add(roadLine);
-
-  return { sky, ground };
+  return { sky, ground, snow };
 }
 
 export { buildEnvironment };
